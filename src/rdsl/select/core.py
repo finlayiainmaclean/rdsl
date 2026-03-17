@@ -47,8 +47,9 @@ def select_atom_ids(mol: Chem.Mol, expr: str) -> np.ndarray:
         >>> select_atom_ids(mol, "last ring")  # Last atom in ring
     """
     parsed = _parse_expr(expr)
-    ctx = _create_context(mol)
-    selected = parsed[0].apply(mol, ctx)
+    root = parsed[0]
+    ctx = _create_context(mol, root.required_columns())
+    selected = root.apply(mol, ctx)
     atom_ids = np.where(selected)[0]
 
     # Store selected atoms on molecule for jupyter visualisation

@@ -215,6 +215,10 @@ class InvalidPatternError(SelectError):
 
 
 class BaseOp(abc.ABC):
+    def required_columns(self) -> set[str]:
+        """Return the set of context column names this op (and sub-ops) need."""
+        return set()
+
     @abc.abstractmethod
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         """Apply the operation to the molecule."""
