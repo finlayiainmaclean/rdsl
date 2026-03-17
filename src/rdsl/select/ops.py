@@ -15,6 +15,7 @@ from rdsl.select.base import (
     InvalidPatternError,
     SelectionParserError,
 )
+from rdsl.select.utils import CONTEXT_COLUMNS
 
 
 class CompareOp(BaseOp):
@@ -35,6 +36,9 @@ class CompareOp(BaseOp):
         self.op = op
         self.val = val
 
+    def required_columns(self) -> set[str]:
+        return {self.kw}
+
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         col = ctx[self.kw]
         fn = self._OPS[self.op]
@@ -53,6 +57,13 @@ class FlagOp(BaseOp):
         kw = _ALIASES[tokens[0]]
         self.kw = kw
         self.is_smarts = kw in PREDEFINED_SMARTS
+
+    def required_columns(self) -> set[str]:
+        if self.kw in ("all", "none"):
+            return set()
+        if self.kw in CONTEXT_COLUMNS:
+            return {self.kw}
+        return set()
 
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         if self.kw == "all":
@@ -111,6 +122,9 @@ class AttrOp(BaseOp):
         kw, *args = tokens
         self.kw = _ALIASES[kw]
         self.args = {*args}
+
+    def required_columns(self) -> set[str]:
+        return {self.kw}
 
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         return ctx[self.kw].isin(self.args).values
@@ -195,6 +209,9 @@ class UnaryOp(BaseOp):
         op, self.rhs = tokens[0]
         self.op = _ALIASES[op]
 
+    def required_columns(self) -> set[str]:
+        return self.rhs.required_columns()
+
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         if self.op.lower() == "not":
             return ~self.rhs.apply(mol, ctx)
@@ -211,6 +228,12 @@ class BinaryOp(BaseOp):
             raise SelectionParserError(expected="1 operator", got=len(ops))
         self.op = _ALIASES[ops.pop()]
         self.matchers = tokens[0][::2]
+
+    def required_columns(self) -> set[str]:
+        out = set()
+        for m in self.matchers:
+            out |= m.required_columns()
+        return out
 
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         matches = [m.apply(mol, ctx) for m in self.matchers]
@@ -236,6 +259,9 @@ class DistOp(BaseOp):
         self.op = _ALIASES[op]
         if of_kw != "of":
             raise SelectionParserError(expected="'of'", got=of_kw)
+
+    def required_columns(self) -> set[str]:
+        return self.lhs.required_columns() | self.rhs.required_columns()
 
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         if mol.GetNumConformers() == 0:
@@ -280,6 +306,9 @@ class ExtendOp(BaseOp):
             self.n = int(tokens[0][2])
             self.exclude_base = False
 
+    def required_columns(self) -> set[str]:
+        return self.rhs.required_columns()
+
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         base_mask = self.rhs.apply(mol, ctx)
         base_indices = set(np.where(base_mask)[0])
@@ -307,6 +336,9 @@ class AroundOp(BaseOp):
     def __init__(self, tokens):
         self.rhs = tokens[0][0]
         self.dist = float(tokens[0][2])
+
+    def required_columns(self) -> set[str]:
+        return self.rhs.required_columns()
 
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         if mol.GetNumConformers() == 0:
@@ -337,6 +369,9 @@ class GapOp(BaseOp):
     def __init__(self, tokens):
         self.rhs = tokens[0][0]
         self.threshold = float(tokens[0][2])
+
+    def required_columns(self) -> set[str]:
+        return self.rhs.required_columns()
 
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         if mol.GetNumConformers() == 0:
@@ -374,6 +409,14 @@ class ExpandOp(BaseOp):
             raise SelectionParserError(expected="1 token", got=len(tokens))
         op, self.rhs = tokens[0]
         self.op = _ALIASES[op]
+
+    def required_columns(self) -> set[str]:
+        cols = self.rhs.required_columns()
+        if self.op.lower() == "bychain":
+            cols = cols | {"chain"}
+        elif self.op.lower() == "byres":
+            cols = cols | {"residue"}
+        return cols
 
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         rhs = self.rhs.apply(mol, ctx)
@@ -467,6 +510,9 @@ class FirstLastOp(BaseOp):
         op, self.rhs = tokens[0]
         self.op = _ALIASES[op]
 
+    def required_columns(self) -> set[str]:
+        return self.rhs.required_columns()
+
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         mask = self.rhs.apply(mol, ctx)
         indices = np.where(mask)[0]
@@ -497,6 +543,9 @@ class NthOp(BaseOp):
                 self.indices.add(idx_item)
 
         self.rhs = tokens[0][-1]
+
+    def required_columns(self) -> set[str]:
+        return self.rhs.required_columns()
 
     def apply(self, mol: Chem.Mol, ctx: pd.DataFrame) -> np.ndarray:
         mask = self.rhs.apply(mol, ctx)
