@@ -78,6 +78,7 @@ def select_atoms(mol: Chem.Mol, expr: str) -> list[Chem.Atom]:
         >>> select_atoms(mol, "last ring")  # Last atom in ring
     """
     atom_ids = select_atom_ids(mol, expr)
+    raise ValueError(f"atom_ids: {atom_ids}")
     return [mol.GetAtomWithIdx(int(i)) for i in atom_ids]
 
 
